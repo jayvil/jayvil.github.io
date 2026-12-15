@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Week clock</title>
+<meta name="claude:search" content="A weekly 24-hour radial schedule maker. Enter activities with start and end times for each day, and the page draws one ring per day around a clock face, with midnight at the top, plus weekly totals per category in the centre. Dark navy chart with colour-coded arcs, similar to a polar clock or sectograph-style time-use chart.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a2540;--panel:#0f2f50;--line:#24486e;--ink:#fff;--soft:#a9c3db;--sky:#8fd3ff;--pink:#ff5c8a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1{font-weight:300;font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0}
+h2{font-size:17px;font-weight:600;margin:0 0 10px}
+button,input,select{font:inherit;font-size:16px;color:var(--ink)}
+button{background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover{border-color:var(--sky)}
+:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+input,select{background:#0b2846;border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 8px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{max-width:1240px;margin:0 auto;padding:24px 16px 8px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+header p{margin:0;color:var(--soft);max-width:60ch}
+main{max-width:1240px;margin:0 auto;padding:8px 16px 40px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,400px);gap:24px;align-items:start}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+#chart{width:100%;height:auto;display:block}
+.note{font-size:13px;color:var(--soft);margin:4px 0 0}
+</style>
+<header>
+  <h1>Week clock</h1>
+  <p>Each ring is one day, midnight at the top. Add your activities on the right and the chart and weekly totals update as you type.</p>
+</header>
+<main>
+  <section>
+    <svg id="chart" viewBox="0 0 1000 1000" role="img" aria-label="Radial weekly schedule"></svg>
+    <p class="note">Sample week shown until you change it. Your edits are saved in this browser.</p>
+  </section>
+  <style>
+  aside{display:grid;gap:20px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+  .bar [aria-pressed=true]{border-color:var(--sky);color:var(--sky)}
+  .tabs [aria-pressed=true]{background:var(--sky);color:#0a2540;border-color:var(--sky);font-weight:600}
+  .dayhead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-bottom:12px}
+  .row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) 44px;gap:6px;align-items:center;margin-bottom:6px}
+  .row .dur{grid-column:1/-1;font-size:13px;color:var(--soft);margin:-2px 0 4px 4px}
+  .crow{display:grid;grid-template-columns:44px minmax(0,1fr) auto 44px;gap:6px;align-items:center;margin-bottom:6px}
+  .crow input[type=color]{padding:2px;width:44px}
+  .crow span{font-size:13px;color:var(--soft);white-space:nowrap}
+  .x{padding:0;font-size:20px;line-height:1}
+  .bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .add{border-style:dashed}
+  textarea{width:100%;min-height:140px;background:#0b2846;color:var(--ink);border:1px solid var(--line);border-radius:8px;font:13px/1.4 ui-monospace,monospace;padding:8px}
+  details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+  .warn{color:var(--pink);font-size:13px}
+  </style>
+  <aside>
+    <div class="bar" style="margin:0">
+      <button id="undo">Undo</button>
+      <button id="reset">Reset to sample</button>
+      <button id="clear">Start empty</button>
+    </div>
+    <div class="card" id="days"></div>
+    <div class="card" id="cats"></div>
+    <details class="card">
+      <summary>Copy or paste your data</summary>
+      <textarea id="json" aria-label="Schedule data as JSON"></textarea>
+      <div class="bar"><button id="copy">Copy</button><button id="load">Load pasted data</button><span id="msg" class="warn"></span></div>
+    </details>
+  </aside>
+</main>
+<script>
+{
+const SAMPLE={
+ categories:[
+  {id:'chores',name:'Fam/Chores',color:'#b5560f'},
+  {id:'fam',name:'Fam',color:'#f5b800'},
+  {id:'sleep',name:'Sleep',color:'#2fa84f'},
+  {id:'study',name:'Study',color:'#3d85f0'},
+  {id:'work',name:'Work',color:'#d0281c'},
+  {id:'trans',name:'Transition period',color:'#8a8a8a'},
+  {id:'gym',name:'Gym',color:'#ff8fd0'},
+  {id:'commute',name:'Commute',color:'#7a0f6e'}],
+ days:[
+  {name:'Mon',b:[['sleep','23:00','06:30'],['trans','06:30','07:00'],['chores','07:00','08:00'],['study','08:00','12:30'],['chores','12:30','14:30'],['study','14:30','18:30'],['chores','18:30','20:20'],['fam','20:20','23:00']]},
+  {name:'Tue',b:[['sleep','22:30','04:00'],['trans','04:00','04:30'],['study','04:30','06:30'],['commute','06:30','06:40'],['gym','06:40','08:45'],['trans','08:45','09:00'],['commute','09:00','09:45'],['work','09:45','19:00'],['commute','19:00','19:35'],['fam','19:35','22:30']]},
+  {name:'Wed',b:[['sleep','22:30','04:00'],['trans','04:00','04:30'],['study','04:30','08:30'],['trans','08:30','09:00'],['commute','09:00','09:45'],['work','09:45','17:00'],['study','17:00','19:00'],['commute','19:00','19:35'],['fam','19:35','22:30']]},
+  {name:'Thu',b:[['sleep','22:30','04:00'],['trans','04:00','04:30'],['study','04:30','06:30'],['commute','06:30','06:40'],['gym','06:40','08:45'],['trans','08:45','09:00'],['commute','09:00','09:45'],['work','09:45','19:00'],['commute','19:00','19:35'],['fam','19:35','22:30']]},
+  {name:'Fri',b:[['sleep','22:30','04:00'],['trans','04:00','04:30'],['study','04:30','08:30'],['trans','08:30','09:00'],['commute','09:00','09:45'],['work','09:45','17:00'],['study','17:00','19:00'],['commute','19:00','19:35'],['fam','19:35','22:30']]}]
+};
+const KEY='weekclock-v1';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clone=o=>JSON.parse(JSON.stringify(o));
+let st, sel=0, undo=[], last, sortMode=0;
+const SORTS=['Sort by time: off','Sort: earliest first','Sort: latest first'];
+try{st=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+const fix=o=>{if(o&&o.cats&&!o.categories){o.categories=o.cats;delete o.cats}return o};
+st=fix(st);
+if(!st||!Array.isArray(st.days)||!Array.isArray(st.categories))st=clone(SAMPLE);
+last=JSON.stringify(st);
+
+const toM=t=>{const [h,m]=(t||'0:0').split(':').map(Number);return (h||0)*60+(m||0)};
+const span=b=>{let s=toM(b[1]),e=toM(b[2]);if(e<=s)e+=1440;return [s,e]};
+const fmt=m=>{const h=Math.floor(m/60),r=m%60;return h&&r?`${h}h ${r}m`:h?`${h}h`:`${r}m`};
+const cat=id=>st.categories.find(c=>c.id===id);
+const totals=()=>{const t={};for(const d of st.days)for(const b of d.b){const [s,e]=span(b);t[b[0]]=(t[b[0]]||0)+e-s}return t};
+
+function save(){try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
+function commit(){const cur=JSON.stringify(st);if(cur!==last){undo.push(last);if(undo.length>60)undo.shift();last=cur}save();renderAll()}
+
+const C=500,R=425,RIN=245,PI2=Math.PI*2;
+const pt=(r,m)=>{const a=m/1440*PI2;return [(C+r*Math.sin(a)).toFixed(1),(C-r*Math.cos(a)).toFixed(1)]};
+function sector(r0,r1,m0,m1){
+  if(m1-m0>=1440)return sector(r0,r1,m0,m0+720)+sector(r0,r1,m0+720,m0+1440);
+  const L=(m1-m0)>720?1:0,[a,b]=pt(r1,m0),[c,d]=pt(r1,m1),[e,f]=pt(r0,m1),[g,h]=pt(r0,m0);
+  return `M${a} ${b}A${r1} ${r1} 0 ${L} 1 ${c} ${d}L${e} ${f}A${r0} ${r0} 0 ${L} 0 ${g} ${h}Z`;
+}
+const HL=['midnight','3 am','6 am','9 am','noon','3 pm','6 pm','9 pm'];
+
+function renderChart(){
+  const n=Math.max(st.days.length,1),gap=n>6?4:7,w=(R-RIN-gap*(n-1))/n;
+  let g='';
+  for(let h=0;h<24;h++){const[x1,y1]=pt(RIN-6,h*60),[x2,y2]=pt(R+(h%3?6:12),h*60);g+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#2a4d73" stroke-width="${h%3?1:1.6}"/>`}
+  HL.forEach((t,i)=>{const[x,y]=pt(R+40,i*180);g+=`<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle" fill="#a9c3db" font-size="22">${t}</text>`});
+  let rings='',labels='',names='';
+  st.days.forEach((d,i)=>{
+    const r1=R-i*(w+gap),r0=r1-w,rm=(r0+r1)/2,fs=Math.max(11,Math.min(20,w*0.62));
+    rings+=`<circle cx="${C}" cy="${C}" r="${rm}" fill="none" stroke="#143a60" stroke-width="${w}"/>`;
+    for(const b of d.b){
+      const c=cat(b[0]);if(!c)continue;const[s,e]=span(b);if(e<=s)continue;
+      rings+=`<path d="${sector(r0,r1,s,e)}" fill="${esc(c.color)}" stroke="#0a2540" stroke-width="1.5"><title>${esc(d.name)}: ${esc(c.name)} ${esc(b[1])}–${esc(b[2])} (${fmt(e-s)})</title></path>`;
+      const txt=fmt(e-s),len=rm*(e-s)/1440*PI2;
+      if(len>txt.length*fs*0.58+10){const[x,y]=pt(rm,(s+e)/2);labels+=`<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="600" fill="#fff" stroke="#0a2540" stroke-width="3" paint-order="stroke">${txt}</text>`}
+    }
+    const[nx,ny]=pt(rm,0);names+=`<text x="${+nx-8}" y="${ny}" text-anchor="end" dominant-baseline="central" font-size="${Math.max(11,Math.min(18,w*.55))}" font-weight="700" fill="#8fd3ff" stroke="#0a2540" stroke-width="4" paint-order="stroke">${esc(d.name)}</text>`;
+  });
+  const t=totals(),cs=st.categories.filter(c=>t[c.id]),k=cs.length;
+  const lf=Math.max(13,Math.min(28,(RIN*1.5)/(k+1)/1.35)),lh=lf*1.4;
+  let leg='',y0=C-(k-1)*lh/2;
+  const lw=Math.max(...cs.map(c=>(c.name+': '+fmt(t[c.id])).length),1)*lf*0.52+lf*1.3;
+  cs.forEach((c,i)=>{const y=y0+i*lh,x=C-lw/2;leg+=`<rect x="${x}" y="${y-lf*.38}" width="${lf*.75}" height="${lf*.75}" rx="2" fill="${esc(c.color)}"/><text x="${x+lf*1.1}" y="${y}" dominant-baseline="central" font-size="${lf}" fill="#fff">${esc(c.name)}: ${fmt(t[c.id])}</text>`});
+  if(!k)leg=`<text x="${C}" y="${C}" text-anchor="middle" fill="#a9c3db" font-size="22">Add some blocks</text>`;
+  $('chart').innerHTML=g+rings+labels+names+leg;
+}
+
+function renderDays(){
+  if(sel>=st.days.length)sel=Math.max(0,st.days.length-1);
+  const d=st.days[sel];
+  let h=`<h2>Days <span class="note">(first day = outer ring)</span></h2><div class="tabs">${st.days.map((x,i)=>`<button data-act="day" data-i="${i}" aria-pressed="${i===sel}">${esc(x.name)}</button>`).join('')}<button class="add" data-act="addday">+ Day</button></div>`;
+  if(d){
+    const opts=id=>st.categories.map(c=>`<option value="${esc(c.id)}"${c.id===id?' selected':''}>${esc(c.name)}</option>`).join('');
+    h+=`<div class="dayhead"><input id="dayname" aria-label="Day name" value="${esc(d.name)}"><button data-act="delday">Remove day</button></div>`;
+    const order=d.b.map((b,j)=>j);if(sortMode)order.sort((x,y)=>(toM(d.b[x][1])-toM(d.b[y][1]))*(sortMode===1?1:-1));
+    h+=order.map(j=>{const b=d.b[j],[s,e]=span(b);return `<div class="row" data-b="${j}"><select data-f="0" aria-label="Activity" style="border-left:6px solid ${esc((cat(b[0])||{}).color||'#888')}">${opts(b[0])}</select><input type="time" data-f="1" aria-label="Start" value="${esc(b[1])}"><input type="time" data-f="2" aria-label="End" value="${esc(b[2])}"><button class="x" data-act="delb" data-b="${j}" aria-label="Remove block">×</button><span class="dur">${fmt(e-s)}${toM(b[2])<=toM(b[1])?' · runs past midnight':''}</span></div>`}).join('');
+    const total=d.b.reduce((a,b)=>{const[s,e]=span(b);return a+e-s},0);
+    h+=`<div class="bar"><button class="add" data-act="addb">+ Add time block</button><button data-act="sort" aria-pressed="${sortMode>0}">${SORTS[sortMode]}</button></div><p class="note ${total>1440?'warn':''}">Logged: ${fmt(total)} of 24h${total>1440?' — some blocks overlap':''}</p>`;
+  }
+  $('days').innerHTML=h;
+}
+function renderCats(){
+  const t=totals();
+  $('cats').innerHTML=`<h2>Categories</h2>`+st.categories.map((c,k)=>`<div class="crow" data-c="${k}"><input type="color" data-f="color" aria-label="Colour" value="${esc(c.color)}"><input data-f="name" aria-label="Category name" value="${esc(c.name)}"><span>${fmt(t[c.id]||0)}</span><button class="x" data-act="delc" data-c="${k}" aria-label="Delete category">×</button></div>`).join('')+`<div class="bar"><button class="add" data-act="addc">+ Category</button></div>`;
+}
+function renderAll(){renderChart();renderDays();renderCats();$('json').value=JSON.stringify(st)}
+
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,d=st.days[sel];
+  if(a==='day'){sel=+b.dataset.i;renderDays();return}
+  if(a==='addday'){st.days.push({name:'Day '+(st.days.length+1),b:[]});sel=st.days.length-1}
+  if(a==='delday'){st.days.splice(sel,1)}
+  if(a==='addb'&&d){const p=d.b[d.b.length-1],s=p?p[2]:'09:00',m=(toM(s)+60)%1440;d.b.push([st.categories[0]?st.categories[0].id:'',s,String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')])}
+  if(a==='delb'&&d){d.b.splice(+b.dataset.b,1)}
+  if(a==='sort'){sortMode=(sortMode+1)%3;renderDays();return}
+  if(a==='addc'){const id='c'+Date.now().toString(36);st.categories.push({id,name:'New category',color:'#8fd3ff'})}
+  if(a==='delc'){const c=st.categories.splice(+b.dataset.c,1)[0];for(const x of st.days)x.b=x.b.filter(q=>q[0]!==c.id)}
+  commit();
+});
+document.addEventListener('input',e=>{
+  const el=e.target,d=st.days[sel];
+  if(el.id==='dayname'&&d){d.name=el.value;renderChart();save();return}
+  const r=el.closest('.row');if(r&&d){d.b[+r.dataset.b][+el.dataset.f]=el.value;renderChart();save();return}
+  const c=el.closest('.crow');if(c){st.categories[+c.dataset.c][el.dataset.f]=el.value;renderChart();save()}
+});
+document.addEventListener('change',e=>{if(e.target.closest('.row,.crow')||e.target.id==='dayname')commit()});
+$('undo').onclick=()=>{if(!undo.length)return;last=undo.pop();st=JSON.parse(last);save();renderAll()};
+$('reset').onclick=()=>{st=clone(SAMPLE);sel=0;commit()};
+$('clear').onclick=()=>{st={categories:clone(SAMPLE.categories),days:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(n=>({name:n,b:[]}))};sel=0;commit()};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('json').value);$('msg').textContent='Copied'}catch(e){$('json').select();$('msg').textContent='Select all and copy'}};
+$('load').onclick=()=>{try{const o=fix(JSON.parse($('json').value));if(!Array.isArray(o.days)||!Array.isArray(o.categories))throw 0;st=o;sel=0;$('msg').textContent='';commit()}catch(e){$('msg').textContent='That data could not be read'}};
+renderAll();
+}
+</script>
+</body>
+</html>
