@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Week clock</title>
-<meta name="description" content="Plan your week on a 24-hour clock: one ring per day, colour-coded activities, and weekly totals.">
+<title>Dialed In</title>
+<meta name="description" content="Use this radial planner to plan your week on a 24-hour clock: one ring per day, colour-coded activities, and weekly totals.">
 <meta name="claude:search" content="A weekly 24-hour radial schedule maker. Enter activities with start and end times for each day, and the page draws one ring per day around a clock face, with midnight at the top, plus weekly totals per category in the centre. Dark navy chart with colour-coded arcs, similar to a polar clock or sectograph-style time-use chart.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
@@ -16,7 +16,10 @@ h1{font-weight:300;font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0}
 h2{font-size:17px;font-weight:600;margin:0 0 10px}
 button,input,select{font:inherit;font-size:16px;color:var(--ink)}
 button{background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 14px;cursor:pointer}
-button:hover{border-color:var(--sky)}
+button:hover:not(:disabled){border-color:var(--sky)}
+button:disabled{opacity:.45;cursor:default}
+#clear{background:#3cc463;border-color:#3cc463;color:#0a2540;font-weight:600}
+#clear:hover{background:#5bd67f;border-color:#5bd67f}
 :focus-visible{outline:2px solid var(--sky);outline-offset:2px}
 input,select{background:#0b2846;border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 8px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -30,15 +33,31 @@ main{max-width:1240px;margin:0 auto;padding:8px 16px 40px;display:grid;grid-temp
 @media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
 #chart{width:100%;height:auto;display:block}
 .note{font-size:13px;color:var(--soft);margin:4px 0 0}
+.example{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:#8fd3ff;color:#0a2540;border-radius:12px;padding:12px 16px;margin-bottom:12px}
+.example[hidden]{display:none}
+.example span{flex:1 1 240px}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:22px;max-width:min(440px,calc(100vw - 32px))}
+dialog::backdrop{background:rgba(3,12,24,.7)}
+dialog p{margin:0 0 8px;color:var(--soft)}
+.danger{background:#8fd3ff;border-color:#8fd3ff;color:#0a2540;font-weight:600}
+.dl{margin-top:12px}
+.example button{background:#0a2540;color:#fff;border-color:#0a2540;font-weight:600}
 </style>
 <header>
-  <h1>Week clock</h1>
-  <p>Plan your week on a 24-hour clock: one ring per day, colour-coded activities, and weekly totals.</p>
+  <h1>Dialed In</h1>
+  <p>Use this radial planner to plan your week on a 24-hour clock: one ring per day, colour-coded activities, and weekly totals.</p>
 </header>
 <main>
   <section>
+    <div id="example" class="example" role="status" hidden><strong>This is an example week.</strong> <span>Press Start new to clear it and enter your own schedule.</span></div>
     <svg id="chart" viewBox="0 0 1000 1000" role="img" aria-label="Radial weekly schedule"></svg>
-    <p class="note">Sample week shown until you change it. Your edits are saved in this browser.</p>
+    <div class="bar dl"><button id="png">Download PNG</button><button id="svg">Download SVG</button><span id="dlmsg" class="note" role="status"></span></div>
+    <p class="note">Your edits are saved in this browser.</p>
+    <dialog id="confirm" aria-labelledby="ctitle">
+      <h2 id="ctitle">Start a new schedule?</h2>
+      <p>This clears every time block on every day. Your current schedule will be lost.</p>
+      <div class="bar"><button id="cancel" autofocus>Cancel</button><button id="ok" class="danger">Clear and start new</button></div>
+    </dialog>
   </section>
   <style>
   aside{display:grid;gap:20px}
@@ -62,8 +81,9 @@ main{max-width:1240px;margin:0 auto;padding:8px 16px 40px;display:grid;grid-temp
   <aside>
     <div class="bar" style="margin:0">
       <button id="undo">Undo</button>
+      <button id="redo">Redo</button>
       <button id="reset">Reset to sample</button>
-      <button id="clear">Start empty</button>
+      <button id="clear">Start new</button>
     </div>
     <div class="card" id="days"></div>
     <div class="card" id="cats"></div>
@@ -97,7 +117,7 @@ const KEY='weekclock-v1';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clone=o=>JSON.parse(JSON.stringify(o));
-let st, sel=0, undo=[], last, sortMode=0;
+let st, sel=0, undo=[], redo=[], last, sortMode=0;
 const SORTS=['Sort by time: off','Sort: earliest first','Sort: latest first'];
 try{st=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 const fix=o=>{if(o&&o.cats&&!o.categories){o.categories=o.cats;delete o.cats}return o};
@@ -112,7 +132,7 @@ const cat=id=>st.categories.find(c=>c.id===id);
 const totals=()=>{const t={};for(const d of st.days)for(const b of d.b){const [s,e]=span(b);t[b[0]]=(t[b[0]]||0)+e-s}return t};
 
 function save(){try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
-function commit(){const cur=JSON.stringify(st);if(cur!==last){undo.push(last);if(undo.length>60)undo.shift();last=cur}save();renderAll()}
+function commit(){const cur=JSON.stringify(st);if(cur!==last){undo.push(last);if(undo.length>60)undo.shift();redo=[];last=cur}save();renderAll()}
 
 const C=500,R=425,RIN=245,PI2=Math.PI*2;
 const pt=(r,m)=>{const a=m/1440*PI2;return [(C+r*Math.sin(a)).toFixed(1),(C-r*Math.cos(a)).toFixed(1)]};
@@ -167,7 +187,7 @@ function renderCats(){
   const t=totals();
   $('cats').innerHTML=`<h2>Categories</h2>`+st.categories.map((c,k)=>`<div class="crow" data-c="${k}"><input type="color" data-f="color" aria-label="Colour" value="${esc(c.color)}"><input data-f="name" aria-label="Category name" value="${esc(c.name)}"><span>${fmt(t[c.id]||0)}</span><button class="x" data-act="delc" data-c="${k}" aria-label="Delete category">×</button></div>`).join('')+`<div class="bar"><button class="add" data-act="addc">+ Category</button></div>`;
 }
-function renderAll(){renderChart();renderDays();renderCats();$('json').value=JSON.stringify(st)}
+function renderAll(){renderChart();renderDays();renderCats();$('json').value=JSON.stringify(st);{const ex=JSON.stringify(st)===JSON.stringify(SAMPLE);$('example').hidden=!ex;$('chart').setAttribute('aria-label',ex?'Example weekly schedule':'Your weekly schedule')}$('undo').disabled=!undo.length;$('redo').disabled=!redo.length}
 
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,d=st.days[sel];
@@ -188,9 +208,48 @@ document.addEventListener('input',e=>{
   const c=el.closest('.crow');if(c){st.categories[+c.dataset.c][el.dataset.f]=el.value;renderChart();save()}
 });
 document.addEventListener('change',e=>{if(e.target.closest('.row,.crow')||e.target.id==='dayname')commit()});
-$('undo').onclick=()=>{if(!undo.length)return;last=undo.pop();st=JSON.parse(last);save();renderAll()};
+function step(from,to){if(!from.length)return;to.push(last);last=from.pop();st=JSON.parse(last);save();renderAll()}
+$('undo').onclick=()=>step(undo,redo);
+$('redo').onclick=()=>step(redo,undo);
+document.addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||e.target.matches('input:not([type=color]),textarea,select'))return;const k=e.key.toLowerCase();if(k==='z'&&!e.shiftKey){e.preventDefault();step(undo,redo)}else if(k==='y'||(k==='z'&&e.shiftKey)){e.preventDefault();step(redo,undo)}});
 $('reset').onclick=()=>{st=clone(SAMPLE);sel=0;commit()};
-$('clear').onclick=()=>{st={categories:clone(SAMPLE.categories),days:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(n=>({name:n,b:[]}))};sel=0;commit()};
+function startNew(){st={categories:clone(SAMPLE.categories),days:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(n=>({name:n,b:[]}))};sel=0;commit()}
+function askNew(){
+  const isSample=JSON.stringify(st)===JSON.stringify(SAMPLE),hasWork=st.days.some(d=>d.b.length);
+  if(isSample||!hasWork){startNew();return}
+  const dlg=$('confirm');if(dlg.showModal)dlg.showModal();else startNew();
+}
+$('clear').onclick=askNew;
+$('cancel').onclick=()=>$('confirm').close();
+$('ok').onclick=()=>{$('confirm').close();startNew()};
+
+let DL;
+if(window.claude&&claude.use){claude.use('downloads').then(d=>{DL=d;if(!d)document.querySelector('.dl').hidden=true}).catch(()=>{DL=null;document.querySelector('.dl').hidden=true})}
+function svgText(){
+  const svg=$('chart').cloneNode(true);
+  svg.setAttribute('xmlns','http://www.w3.org/2000/svg');svg.setAttribute('width','2000');svg.setAttribute('height','2000');
+  svg.setAttribute('font-family','"Hanken Grotesk", Arial, Helvetica, sans-serif');
+  const bg=document.createElementNS('http://www.w3.org/2000/svg','rect');
+  bg.setAttribute('width','1000');bg.setAttribute('height','1000');bg.setAttribute('fill','#0a2540');svg.insertBefore(bg,svg.firstChild);
+  return new XMLSerializer().serializeToString(svg);
+}
+function pngBlob(){return new Promise((res,rej)=>{
+  const img=new Image(),url=URL.createObjectURL(new Blob([svgText()],{type:'image/svg+xml'}));
+  img.onload=()=>{const c=document.createElement('canvas');c.width=c.height=2000;c.getContext('2d').drawImage(img,0,0,2000,2000);URL.revokeObjectURL(url);c.toBlob(b=>b?res(b):rej(),'image/png')};
+  img.onerror=()=>{URL.revokeObjectURL(url);rej()};img.src=url;
+})}
+async function saveFile(name,blob){
+  const m=$('dlmsg');m.textContent='';
+  if(window.claude&&claude.use){
+    if(DL===undefined){m.textContent='Getting ready, try again in a moment';return}
+    try{await DL.save({filename:name,data:blob});m.textContent='Saved'}
+    catch(e){m.textContent=e&&e.code==='declined'?'':e&&e.code==='rate_limited'?'Please wait a moment and try again':'Download is not available here'}
+    return;
+  }
+  const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);
+}
+$('png').onclick=async()=>{try{await saveFile('dialed-in.png',await pngBlob())}catch(e){$('dlmsg').textContent='Could not make the image'}};
+$('svg').onclick=()=>saveFile('dialed-in.svg',new Blob([svgText()],{type:'image/svg+xml'}));
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('json').value);$('msg').textContent='Copied'}catch(e){$('json').select();$('msg').textContent='Select all and copy'}};
 $('load').onclick=()=>{try{const o=fix(JSON.parse($('json').value));if(!Array.isArray(o.days)||!Array.isArray(o.categories))throw 0;st=o;sel=0;$('msg').textContent='';commit()}catch(e){$('msg').textContent='That data could not be read'}};
 renderAll();
